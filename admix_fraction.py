@@ -84,6 +84,10 @@ def admix_fraction(
 
     has_call = (g_major + g_minor) > 0
     n_used = int(np.sum(has_call))
+    # K36 has 35 free mixture proportions. A handful of matching rows
+    # cannot identify them and must not turn a failed upload into a result.
+    if model == "K36" and 0 < n_used < 35:
+        raise ValueError("Insufficient overlapping SNPs for K36.")
     if n_used == 0:
         raise ValueError(
             "No overlapping SNPs between your raw file and the K36 model. "

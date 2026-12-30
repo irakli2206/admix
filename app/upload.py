@@ -23,9 +23,10 @@ async def write_upload_to_temp(
                 while True:
                     chunk = await file.read(256 * 1024)
                     if not chunk:
-                        out.write(d.flush())
+                        if not d.eof or d.unused_data:
+                            raise HTTPException(422, "Expected one complete gzip file.")
                         break
-                    out.write(d.decompress(chunk))
+                    out.write(d.decompress(chunk, config.MAX_DECOMPRESSED_BYTES - size + 1))
                     size = out.tell()
                     if size > config.MAX_DECOMPRESSED_BYTES:
                         out.close()
@@ -53,6 +54,10 @@ async def write_upload_to_temp(
                         )
                     out.write(chunk)
         return size / (1024 * 1024)
+    except zlib.error as exc:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        raise HTTPException(422, "Invalid gzip file.") from exc
     except HTTPException:
         if os.path.exists(temp_path):
             os.remove(temp_path)

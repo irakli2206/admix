@@ -113,3 +113,7 @@ qpadm_jobs/
 qpadm_jobs_data/
 
 .DS_Store
+
+# Local calibration data, personal evaluations and licensed model files
+eval_data/
+/vendor/openg25_beta8/

@@ -1,4 +1,12 @@
 .git
+eval_data
+vendor/openg25_beta8
+.env*
+scripts/*.py
+scripts/*.ps1
+admixture_jobs_data
+qpadm_jobs_data
+qpadm_jobs
 __pycache__
 *.pyc
 venv

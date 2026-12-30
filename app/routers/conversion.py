@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import tempfile
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
@@ -11,7 +12,7 @@ from progress_tracker import ConversionProgress
 
 from app import config
 from app.deps import check_upload_size, require_internal_api_key
-from app import k36_g25
+from app import k36_g25, open_g25
 from app.schemas import K36Input, VENDOR_CHOICES
 from app.upload import write_upload_to_temp
 from app.memory_util import rss_mb
@@ -74,11 +75,13 @@ async def process_dna(
                     status_code=504,
                     detail=f"K36 conversion timed out after {config.K36_TIMEOUT}s. Try a smaller file or set K36_CONVERSION_TIMEOUT.",
                 )
+            except HTTPException:
+                raise
             except Exception as e:
                 logger.exception("K36 conversion failed: %s", e)
                 raise HTTPException(
                     status_code=500,
-                    detail="K36 conversion failed: " + str(e),
+                    detail="K36 conversion failed.",
                 )
             logger.info("K36 finished (raw-to-k36): rss_mb=%.2f", rss_mb())
         return {"status": "success", "results": clean_results}
@@ -120,6 +123,7 @@ async def convert_k36_to_g25(
 @router.post("/raw-to-g25")
 async def process_dna_to_g25(
     file: UploadFile = File(...),
+    engine: Literal["k36", "openg25"] = Form("openg25"),
     vendor: VENDOR_CHOICES = Form(
         "23andme",
         description="Raw data format: 23andme, ancestry, ftdna, ftdna2, wegene, myheritage",
@@ -131,13 +135,13 @@ async def process_dna_to_g25(
     _: None = Depends(check_upload_size),
 ):
     """
-    Full pipeline: Raw DNA -> K36 -> Simulated G25 coordinates.
+    Choose K36 regression or direct openG25 projection. openG25 detects the vendor.
     Max request size 50 MB (raw or gzip). Conversion can take 30–120 s for larger files.
     """
     if not file.filename or not file.filename.strip():
         raise HTTPException(status_code=400, detail="No file selected. Choose a file to upload.")
     base_name = (
-        file.filename.rstrip(".gz")
+        file.filename[:-3]
         if file.filename.lower().endswith(".gz")
         else file.filename
     )
@@ -157,6 +161,14 @@ async def process_dna_to_g25(
                 rss_mb(),
                 file_size_mb,
             )
+            if engine == "openg25":
+                try:
+                    return await asyncio.wait_for(
+                        asyncio.to_thread(open_g25.convert, temp_path, os.path.splitext(base_name)[0], vendor),
+                        timeout=config.K36_TIMEOUT + 90,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise HTTPException(504, "DNA conversion timed out.") from exc
             if not k36_g25.builtin_raw_to_k36_available():
                 raise HTTPException(
                     status_code=503,
@@ -174,11 +186,13 @@ async def process_dna_to_g25(
                     status_code=504,
                     detail=f"K36 conversion timed out after {config.K36_TIMEOUT}s. Try a smaller file or set K36_CONVERSION_TIMEOUT.",
                 )
+            except HTTPException:
+                raise
             except Exception as e:
                 logger.exception("K36 conversion failed (raw-to-g25): %s", e)
                 raise HTTPException(
                     status_code=500,
-                    detail="K36 conversion failed: " + str(e),
+                    detail="K36 conversion failed.",
                 )
             logger.info("K36 finished (raw-to-g25): rss_mb=%.2f", rss_mb())
         sample_name = file.filename.replace(".txt", "")
@@ -191,6 +205,7 @@ async def process_dna_to_g25(
 @router.post("/raw-to-g25/stream")
 async def raw_to_g25_stream(
     file: UploadFile = File(...),
+    engine: Literal["k36", "openg25"] = Form("openg25"),
     vendor: VENDOR_CHOICES = Form(
         "23andme",
         description="Raw data format: 23andme, ancestry, ftdna, ftdna2, wegene, myheritage",
@@ -210,7 +225,7 @@ async def raw_to_g25_stream(
             status_code=400, detail="No file selected. Choose a file to upload."
         )
     base_name = (
-        file.filename.rstrip(".gz")
+        file.filename[:-3]
         if file.filename.lower().endswith(".gz")
         else file.filename
     )
@@ -236,12 +251,15 @@ async def raw_to_g25_stream(
                 )
                 progress = ConversionProgress()
                 loop = asyncio.get_running_loop()
-                fut = loop.run_in_executor(
-                    None,
-                    lambda: k36_g25.sync_raw_to_g25_with_progress(
-                        temp_path, vendor, sample_name, progress
-                    ),
-                )
+                if engine == "openg25":
+                    fut = loop.run_in_executor(
+                        None, open_g25.convert, temp_path, os.path.splitext(base_name)[0], vendor, progress
+                    )
+                else:
+                    fut = loop.run_in_executor(
+                        None, k36_g25.sync_raw_to_g25_with_progress,
+                        temp_path, vendor, sample_name, progress,
+                    )
                 deadline = loop.time() + config.K36_TIMEOUT + 90
                 while True:
                     await asyncio.sleep(0.15)

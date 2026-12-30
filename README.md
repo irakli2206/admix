@@ -177,3 +177,20 @@ Our goal is to find the admixture fraction $q_k$ of the individual, which maximi
 $$\chi_{{l^{minor}_n}}(G_{ni})j_i\log(F_{nk}q_k)+\chi_{{l^{major}_n}}(G_{ni})j_i\log((J_{nk}-F_{nk})q_k)$$
 
 where $\chi$ is the indicator function, $J$ and $j$ are the all-ones matrix/vector. Note that the Einstein summation convention is implied here. With the constraints $0 \leq q_k \leq 1$ and $\sum {q_k} = 1$, we can obtain the admixture proportions $q_k$ by applying optimization techniques.
+
+## Default openG25 conversion
+
+The Compose service starts with one conversion slot. Increase `MAX_CONCURRENT_CONVERSIONS` only after checking memory use. The image build runs upstream synthetic input checks and loads the bundled projector. Before rollout, build the image on Linux and verify both conversion endpoints on the target host. K36 fallback can follow a coverage, heterozygosity, projection stability or availability error. Conflicting calls and corrupt files return errors. The streaming endpoint reports failures in the final event.
+
+Docker fetches [openG25](https://github.com/fj-blanco/openG25) Beta 8 at commit `4f401690aacd45e5096adbf4be235709517825ab`. Locally, use the same checkout in `vendor/openg25_beta8` or use the external checkout below. Kvali has separate permission for commercial model use. The upstream MIT grant excludes the weights and reference data.
+
+In the API's Python environment, run these commands from the Admix project root in PowerShell, then start the API in the same shell.
+
+```powershell
+git clone https://github.com/fj-blanco/openG25.git ../openG25
+git -C ../openG25 checkout 4f401690aacd45e5096adbf4be235709517825ab
+python -m pip install -r ../openG25/requirements.txt
+$env:PYTHONPATH = (Resolve-Path ../openG25).Path + [IO.Path]::PathSeparator + $env:PYTHONPATH
+```
+
+POST a multipart `file` to `/raw-to-g25` or `/raw-to-g25/stream`. The default engine is `openg25`. Provide `vendor` for the K36 fallback. Processing runs on the API server. Each worker loads one model on first use and serializes projections. Official results include seven-decimal scaled coordinates in `g25_coords_csv`, plus `g25_coordinates`, `vahaduo_format`, `g25_unscaled`, `profile` and `core_snps`. Use `engine=k36` for K36 results. Check `engine` and `fallback_from` to distinguish fallback results.

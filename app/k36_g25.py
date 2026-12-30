@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import logging
 import os
 from typing import Dict, List, Optional
@@ -33,9 +34,12 @@ def run_builtin_raw_to_k36(
     import admix_models
     from admix_fraction import admix_fraction
 
-    frac = admix_fraction(
-        "K36", vendor, raw_path, tolerance=1e-3, progress=progress
-    )
+    try:
+        frac = admix_fraction(
+            "K36", vendor, raw_path, tolerance=1e-3, progress=progress
+        )
+    except (ValueError, csv.Error) as exc:
+        raise HTTPException(422, "No usable K36 result. Check the raw file and vendor.") from exc
     populations = admix_models.populations("K36")
     return {pop_en: round(100.0 * f, 2) for (pop_en, _), f in zip(populations, frac)}
 
@@ -98,7 +102,7 @@ def k36_to_g25(user_k36_data: List[float]) -> List[float]:
     return result.tolist()
 
 
-def validated_g25_coords(raw_coords: List[float]) -> List[float]:
+def validated_g25_coords(raw_coords: List[float], *, digits: int = 6) -> List[float]:
     coords = [float(c) for c in raw_coords]
     if len(coords) != 25:
         raise HTTPException(
@@ -110,7 +114,7 @@ def validated_g25_coords(raw_coords: List[float]) -> List[float]:
             status_code=500,
             detail="Invalid G25 output: non-finite coordinate detected.",
         )
-    return [round(c, 6) for c in coords]
+    return [round(c, digits) for c in coords]
 
 
 def g25_response_dict(k36_results: Dict[str, float], sample_name: str) -> Dict:
@@ -120,6 +124,7 @@ def g25_response_dict(k36_results: Dict[str, float], sample_name: str) -> Dict:
     vahaduo_string = f"{sample_name},{g25_coords_csv}"
     return {
         "status": "success",
+        "engine": "k36",
         "k36_results": k36_results,
         "g25_coordinates": g25_coords,
         "g25_coords_csv": g25_coords_csv,
@@ -141,6 +146,8 @@ def sync_raw_to_g25_with_progress(
         progress.bump(92.0, "g25_regression")
         payload = g25_response_dict(k36_results, sample_name)
         progress.complete(payload)
-    except Exception as e:
-        progress.fail(str(e))
-        logger.exception("raw-to-g25 progress worker failed: %s", e)
+    except HTTPException as exc:
+        progress.fail(exc.detail)
+    except Exception:
+        progress.fail("K36 conversion failed.")
+        logger.exception("raw-to-g25 progress worker failed")

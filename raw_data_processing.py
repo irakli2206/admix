@@ -28,7 +28,7 @@ def twenty_three_and_me(data_file_name):
     with open(data_file_name, "r", encoding="utf-8", errors="replace") as data:
         data = csv.reader(data, delimiter="\t")
         for row in data:
-            if len(row) == 4 and row[-1][-1] in ["A", "T", "G", "C"]:
+            if len(row) == 4 and row[-1] and row[-1][-1] in ["A", "T", "G", "C"]:
                 processed_data[_canonical_rsid(row[0])] = row[-1]
     return processed_data
 
@@ -56,7 +56,7 @@ def ftdna(data_file_name):
                 continue
             if row[0].startswith("#"):
                 continue
-            if len(row) == 4 and row[-1][-1] in ["A", "T", "G", "C"]:
+            if len(row) == 4 and row[-1] and row[-1][-1] in ["A", "T", "G", "C"]:
                 processed_data[_canonical_rsid(row[0])] = row[-1]
     return processed_data
 
